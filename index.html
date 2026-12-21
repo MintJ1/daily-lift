@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>训练记录 · Daily Lift</title>
+<style>html{color-scheme:light dark;background:light-dark(#f4f5f8,#141518)}body{margin:0}button,select{touch-action:manipulation}</style>
+</head>
+<body>
+<div id="lift-preview">
+  <div id="lift-log" aria-label="力量训练记录">
+    <div class="lift-top">
+      <h1>训练记录</h1>
+      <div><button data-act="data">备份</button><button data-act="today">今天</button></div>
+    </div>
+    <div id="lift-warning" role="alert" hidden></div>
+    <section id="lift-data" class="box" hidden>
+      <div class="between"><h2>数据备份</h2><button data-act="close">收起</button></div>
+      <p id="lift-status"></p>
+      <p>记录只保存在此浏览器。清除网站数据或换手机前，请将备份文件保存到云盘或手机文件中。</p>
+      <div class="pair"><button data-act="export">导出备份</button><button data-act="import">恢复备份</button></div>
+      <label class="option"><input type="checkbox" id="lift-auto">当天全部动作记录完后自动下载备份</label>
+      <input id="lift-file" type="file" accept=".json,application/json" hidden>
+      <p id="lift-msg" role="status"></p>
+    </section>
+    <div id="lift-week"></div>
+    <div id="lift-day" aria-live="polite"></div>
+    <div id="lift-undo" role="status" hidden></div>
+    <div id="lift-bank"></div>
+    <div id="lift-totals"></div>
+    <div id="lift-ghost" hidden></div>
+  </div>
+</div>
+<style>
+#lift-preview{padding:14px 0;container-type:inline-size}
+#lift-log{
+ --paper:light-dark(#f4f5f8,#141518);--tile:light-dark(#fff,#222429);--ink:light-dark(#16191f,#f7f8fa);
+ --quiet:light-dark(#646c79,#afb6c4);--line:light-dark(#e5e8ed,#383b42);
+ --brand:light-dark(#155dd9,#8bb8ff);--tint:light-dark(#eaf2ff,#23344f);--on:light-dark(white,#0b1d37);
+ --radius:16px;
+ position:relative;margin:auto;width:min(100%,424px);padding:22px 18px 20px;border-radius:26px;
+ background:var(--paper);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;
+ font-variant-numeric:tabular-nums;box-shadow:0 6px 30px #131e3510,0 0 0 1px var(--line);
+}
+#lift-log,#lift-log *{box-sizing:border-box}
+#lift-log :is(h1,h2,h3,p){margin:0;letter-spacing:0;color:inherit}
+#lift-log h1{font-size:25px;font-weight:700;line-height:1.2}
+#lift-log h2{font-size:17px;font-weight:650}
+#lift-log button,#lift-log select{appearance:none;background:none;border:none;margin:0;padding:0;font:inherit;color:inherit;cursor:pointer;min-width:0;-webkit-tap-highlight-color:transparent}
+#lift-log button:active{opacity:.7}
+#lift-log svg{display:block;flex-shrink:0}
+#lift-log .lift-top,#lift-log .between,#lift-log .item,#lift-log .summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#lift-log .lift-top button{height:44px;min-width:48px;font-weight:550;color:var(--brand)}
+#lift-log .month{display:flex;align-items:center;gap:2px;color:var(--quiet);font-weight:500;font-size:13px;margin:2px 0}
+#lift-log .month span{flex:1}
+#lift-log .month button{display:grid;place-items:center;width:44px;height:44px;color:var(--ink)}
+#lift-log .month button:last-child{margin-right:-10px}
+#lift-log .week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+#lift-log .date{display:grid;justify-items:center;gap:2px;padding:6px 0 5px;border-radius:14px;color:var(--quiet);font-size:12px}
+#lift-log .date b{font:600 17px/23px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink)}
+#lift-log .date.current b{color:var(--brand)}
+#lift-log .date[aria-pressed=true]{background:var(--brand);color:var(--on)}
+#lift-log .date[aria-pressed=true] b{color:inherit}
+#lift-log .date i{display:block;width:4px;height:4px;border-radius:50%}
+#lift-log .date i.has{background:currentColor}
+#lift-log .between{margin:21px 1px 10px}
+#lift-log small{font-size:12px;color:var(--quiet)}
+#lift-log .box{background:var(--tile);border-radius:var(--radius);padding:0 14px}
+#lift-log .empty{min-height:64px;display:grid;place-items:center;background:var(--tile);border-radius:var(--radius);color:var(--quiet);font-size:14px}
+#lift-log #lift-target.over{background:var(--tint);outline:2px solid var(--brand);outline-offset:-2px}
+#lift-log .choices{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}
+#lift-log .choices.single{grid-template-columns:repeat(3,1fr);gap:9px}
+#lift-log .choice{background:var(--tile);border-radius:var(--radius);text-align:left;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;position:relative;padding:13px 12px;box-shadow:0 1px 2px #151c2905}
+#lift-log .choice .plus{position:absolute;top:12px;right:12px;color:var(--brand)}
+#lift-log .choice strong{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
+#lift-log .letter{display:grid;place-items:center;background:var(--tint);color:var(--brand);border-radius:9px;width:31px;height:31px;font:700 19px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+#lift-log .choice small{display:block;margin-top:10px;text-wrap:balance;line-height:1.55}
+#lift-log .single button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:13px;font-weight:550;padding:10px 3px}
+#lift-log .single .plus{top:8px;right:8px;color:var(--quiet)}
+#lift-log .added .plus{color:var(--brand)}
+#lift-log #lift-target.with-items{padding:0;overflow:hidden}
+#lift-log .swipe-row{position:relative;overflow:hidden;isolation:isolate;--reveal:light-dark(#ffebe9,#482622);--remove:light-dark(#b32920,#ffb3a9)}
+#lift-log .swipe-action{position:absolute;inset:0;display:flex;align-items:center;padding-left:14px;gap:5px;font-size:13px;font-weight:550;background:var(--reveal);color:var(--remove);pointer-events:none}
+#lift-log .swipe-row.ready .swipe-action{background:light-dark(#c63429,#ff9d95);color:light-dark(#fff,#3d100b)}
+#lift-log .item{position:relative;background:var(--tile);width:100%;text-align:left;padding:10px 14px;min-height:62px;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .17s ease-out}
+#lift-log .swipe-row.moving .item{transition:none}
+#lift-log .swipe-row+.swipe-row,#lift-log .record{border-top:1px solid var(--line)}
+#lift-log #lift-undo:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--ink);color:var(--tile);padding:1px 10px 1px 15px;border-radius:13px;margin-top:9px;font-size:13px}
+#lift-log #lift-undo button{min-width:52px;min-height:44px;font-size:14px;font-weight:600}
+@media(prefers-reduced-motion:reduce){#lift-log .item{transition:none}}
+#lift-log .description{flex:1;font-weight:550;font-size:15px}
+#lift-log .description small{display:block;font-weight:400;font-size:12px}
+#lift-log .edit{color:var(--brand);font-size:13px;display:flex;align-items:center;gap:4px}
+#lift-log .summary{padding:17px 2px;gap:0}
+#lift-log .summary div{flex:1;display:grid;gap:3px;text-align:center}
+#lift-log .summary div+div{border-left:1px solid var(--line)}
+#lift-log .summary b{font-size:23px;line-height:1.2;letter-spacing:-.5px;font-weight:600}
+#lift-log .record{display:flex;justify-content:space-between;padding:12px 2px;font-size:13px}
+#lift-log .fields{display:grid;grid-template-columns:1.32fr 1fr 1fr;gap:8px;margin-top:12px}
+#lift-log label{font-size:12px;color:var(--quiet);min-width:0}
+#lift-log select{appearance:auto;margin-top:5px;padding:0 5px;height:46px;font-size:16px;border-radius:10px;color:var(--ink);background:var(--paper);width:100%}
+#lift-log .form{padding:8px 0 12px}
+#lift-log .form h3{font-size:16px;font-weight:600}
+#lift-log .form button{height:44px;min-width:44px;font-size:14px}
+#lift-log .form .between{margin:0}
+#lift-log .form .save{background:var(--brand);color:var(--on);border-radius:12px;width:100%;font-weight:600;margin:6px 0}
+#lift-log .form .cancel{color:var(--quiet)}
+#lift-log .form .remove{color:light-dark(#c13727,#ff9483)}
+#lift-log .form .toggle,#lift-log .form .reset{color:var(--brand)}
+#lift-log .form .toggle{display:flex;align-items:center;gap:4px;font-weight:550}
+#lift-log .history{display:block;background:var(--tint);color:var(--brand);font-size:13px;padding:9px 10px;border-radius:10px;margin:3px 0 15px}
+#lift-log .weightline{display:grid;grid-template-columns:1fr minmax(88px,1.6fr) 1fr;gap:6px;align-items:center;margin:5px 0 10px}
+#lift-log .weightline button{font-size:17px;font-weight:600;color:var(--brand);background:var(--tint);border-radius:10px;height:48px}
+#lift-log .weightline button:disabled{color:var(--quiet);opacity:.54;cursor:default}
+#lift-log .weightline select{margin:0;text-align:center;font-size:19px;font-weight:600;height:48px}
+#lift-log .fields{grid-template-columns:1fr 1fr;margin:4px 0 10px}
+#lift-log .setrow{display:grid;grid-template-columns:52px minmax(0,1.45fr) minmax(0,1fr) 44px;gap:5px;align-items:center;font-size:13px;margin:6px 0}
+#lift-log .setrow select{margin:0;padding:0 2px;font-size:16px}
+#lift-log .setrow .changed{background:var(--tint);color:var(--brand);font-weight:600}
+#lift-log .setrow .reset{font-size:12px}
+#lift-log .setrow .reset:disabled{visibility:hidden}
+#lift-log .form .hint{display:block;margin:4px 0 10px}
+#lift-log .details{border-top:1px solid var(--line);margin-top:12px;padding-top:3px}
+#lift-log .form .remove{font-size:13px}
+#lift-log .form .save{display:block}
+#lift-log .form .sumline{padding-top:8px;text-align:center;color:var(--quiet);font-size:13px}
+#lift-log .form .error{font-size:13px;color:light-dark(#ae231d,#ff9f95)}
+#lift-log #lift-ghost{position:absolute;z-index:9;pointer-events:none;transform:translate(-50%,-115%);padding:10px 16px;border-radius:12px;background:var(--brand);color:var(--on);box-shadow:0 6px 24px #131e3529}
+@container(max-width:395px){
+ #lift-log{padding:13px 12px 16px;border-radius:18px}
+ #lift-log .choice{padding:11px 9px}
+ #lift-log .choices{gap:7px}
+ #lift-log .choice small{font-size:11.5px}
+ #lift-log .choice .plus{right:8px}
+ #lift-log .single .plus{right:5px;top:6px}
+}
+#lift-log #lift-data{padding:4px 15px 12px;margin:10px 0}
+#lift-log #lift-data .between{margin:0}
+#lift-log #lift-data p{font-size:13px;color:var(--quiet);margin:6px 0}
+#lift-log #lift-data #lift-status{color:var(--ink);font-weight:550}
+#lift-log #lift-data button{min-height:44px;color:var(--brand);min-width:44px;font-weight:550}
+#lift-log #lift-data .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 6px}
+#lift-log #lift-data .pair button{border-radius:10px;background:var(--tint)}
+#lift-log #lift-data .pair button:first-child{color:var(--on);background:var(--brand)}
+#lift-log #lift-data .option{display:flex;align-items:center;gap:7px;font-size:13px;min-height:44px;color:var(--ink)}
+#lift-log #lift-data input[type=checkbox]{width:18px;height:18px;accent-color:var(--brand)}
+#lift-log #lift-warning{font-size:13px;padding:10px;color:light-dark(#93271c,#ffae9f);background:var(--tile);border-radius:10px}
+#lift-log #lift-data #lift-msg{color:var(--brand)}
+@media(max-width:500px){#lift-preview{padding:0}#lift-log{width:100%;box-shadow:none;border-radius:0;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(20px,env(safe-area-inset-bottom))}}
+</style>
+<script>
+(()=>{
+const app=document.getElementById('lift-log'),el=id=>app.querySelector('#lift-'+id);
+const names=['深蹲','俯卧撑','高位下拉','硬拉','推举','划船'],groups=[[0,1,2],[3,4,5]];
+const svg=(body,size=20,space=24)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 '+space+' '+space+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
+const path=s=>'<path d="'+s+'"/>';
+const pictos=[
+ [19,7,'M17 13 12 23 23 24 20 34H26M17 14 23 19 26 13M4 12H34M8 8V16M30 8V16M12 23 8 32H12'],
+ [33,16,'M27 18 17 22 5 29M26 19 21 24 28 29H32M4 26V29M2 30H37'],
+ [17,14,'M17 20 14 28H25V35H30M17 20 9 18 7 10M17 20 25 18 28 10M4 12 8 9H28L32 12M18 9V3M10 29H19M13 29V35'],
+ [27,9,'M23 14 12 19 18 25 15 34H21M23 14 24 26M8 27H35M13 23V31M30 23V31M12 19 10 26 6 34H10'],
+ [19,13,'M19 18V25L13 35H17M19 25 25 35H29M19 18 12 15 10 6M19 18 26 15 28 6M4 6H34M7 3V9M31 3V9'],
+ [27,9,'M22 14 11 21 18 25 15 34H20M22 14 12 13 20 21M11 21 8 34H12M15 22H34M18 19V25M31 19V25']
+];
+function person(i){const [x,y,d]=pictos[i];return svg('<circle cx="'+x+'" cy="'+y+'" r="3.1" fill="currentColor" stroke="none"/>'+path(d),37,38)}
+const arrow=right=>svg(path(right?'M9 6 15 12 9 18':'M15 6 9 12 15 18'),17);
+const symbol=(added,size)=>'<span class="plus">'+svg(path(added?'M5 12 10 17 20 7':'M5 12H19M12 5V19'),size)+'</span>';
+const minus=svg('<circle cx="12" cy="12" r="9"/>'+path('M8 12H16'),18);
+const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const today=()=>key(new Date()),date=k=>new Date(k+'T12:00:00');
+function shift(k,n){const d=date(k);d.setDate(d.getDate()+n);return key(d)}
+let day=today(),book={},editing=null,draft=[],details=false,exceptions=[],source=null;
+const storageKey='daily-lift.records.v1';
+let lastSaved=null,invalidStorage=false;
+function warn(t){el('warning').textContent=t;el('warning').hidden=!t}
+const integer=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi;
+function checkRow(a){
+ return Array.isArray(a)&&a.length===3&&integer(a[0],0,500)&&a[0]%5===0&&integer(a[1],1,50)&&integer(a[2],1,200);
+}
+function decode(raw){
+ const obj=JSON.parse(raw);
+ if(obj?.app!=='daily-lift'||obj.version!==1||!obj.book||typeof obj.book!=='object'||Array.isArray(obj.book))throw Error();
+ const clean={};
+ for(const [k,entries] of Object.entries(obj.book)){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||key(date(k))!==k||!Array.isArray(entries)||entries.length>names.length)throw Error();
+  const seen=new Set();
+  clean[k]=entries.map(r=>{
+   if(!integer(r?.id,0,5)||seen.has(r.id)||!Array.isArray(r.rows)||!r.rows.every(checkRow)||r.rows.reduce((s,a)=>s+a[1],0)>50)throw Error();
+   seen.add(r.id);
+   return {id:r.id,rows:r.rows,base:checkRow(r.base)?r.base:undefined};
+  });
+ }
+ return clean;
+}
+function encode(){return JSON.stringify({app:'daily-lift',version:1,book})}
+try{
+ lastSaved=localStorage.getItem(storageKey);
+ if(lastSaved!==null)book=decode(lastSaved);
+ el('auto').checked=localStorage.getItem(storageKey+'.auto')==='1';
+}catch{
+ invalidStorage=true;
+ warn('未能读取本机数据。为保护原记录，暂不覆盖，请导出备份。');
+}
+function persist(){
+ if(invalidStorage)return false;
+ try{
+  if(localStorage.getItem(storageKey)!==lastSaved){
+   warn('本机数据已在其他页面更改。当前修改未保存，请先导出备份再刷新。');return false;
+  }
+  const raw=encode();
+  localStorage.setItem(storageKey,raw);lastSaved=raw;warn('');return true;
+ }catch{warn('本机存储不可用，当前记录仅在此页保留。请立即导出备份。');return false}
+}
+function statusText(){
+ const days=Object.values(book).filter(a=>a.some(r=>r.rows.length)).length;
+ el('status').textContent='已记录 '+days+' 天训练';
+}
+function download(){
+ if(!Object.values(book).some(x=>x.length)){el('msg').textContent='暂无可导出的记录。';return}
+ try{
+  const url=URL.createObjectURL(new Blob([encode()],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='daily-lift-'+today()+'-'+new Date().toTimeString().slice(0,8).replaceAll(':','')+'.json';
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  el('msg').textContent='已请求下载，请在文件中确认备份已保存。';
+ }catch{warn('下载未完成，请允许浏览器下载文件后再试。')}
+}
+function mergedBook(local,incoming){
+ const next=JSON.parse(JSON.stringify(local));
+ let count=0,conflicts=0;
+ for(const [k,items] of Object.entries(incoming)){
+  next[k]??=[];
+  for(const r of items){
+   const i=next[k].findIndex(a=>a.id===r.id);
+   if(i<0){next[k].push(r);count++}
+   else if(!next[k][i].rows.length&&r.rows.length){next[k][i]=r;count++}
+   else if(r.rows.length&&JSON.stringify(r.rows)!==JSON.stringify(next[k][i].rows))conflicts++;
+  }
+ }
+ return {next,count,conflicts};
+}
+el('auto').addEventListener('change',e=>{
+ try{localStorage.setItem(storageKey+'.auto',e.target.checked?'1':'0')}
+ catch{warn('备份偏好仅在本次打开期间有效。')}
+});
+el('file').addEventListener('change',async e=>{
+ const file=e.target.files[0];e.target.value='';
+ if(!file)return;
+ if(editing!==null){el('msg').textContent='请先保存或取消正在编辑的动作。';return}
+ try{
+  if(file.size>12*1024*1024)throw Error();
+  const {next,count,conflicts}=mergedBook(book,decode(await file.text()));
+  const note=conflicts?'有 '+conflicts+' 项与本机不同，保留本机记录。':'';
+  if(!count){el('msg').textContent='没有可新增的动作。'+note;return}
+  if(!confirm('将恢复 '+count+' 项动作。'+note+'确认继续？'))return;
+  book=next;removed=[];render();
+  el('msg').textContent=persist()?'已恢复 '+count+' 项动作。'+note:'已加载备份，但未能保存到本机。';
+ }catch{el('msg').textContent='未能读取，请选择本应用导出的有效 JSON 备份文件。'}
+});
+const list=()=>book[day]||[];
+const find=i=>list().find(r=>r.id===i);
+const sets=r=>r.rows.reduce((sum,a)=>sum+a[1],0);
+const reps=r=>r.rows.reduce((sum,a)=>sum+a[1]*a[2],0);
+const loadText=(id,w)=>w===0?'自重':(id===1?'+':'')+w+' kg';
+const fmt=k=>(date(k).getMonth()+1)+'月'+date(k).getDate()+'日';
+function previous(id){
+ for(const k of Object.keys(book).sort().reverse()){
+   if(k>=day)continue;
+   const entry=book[k].find(r=>r.id===id&&r.rows.length);
+   if(entry)return {date:k,entry};
+ }
+ return null;
+}
+function brief(r){
+ const [w,s,n]=r.rows[0];
+ if(r.rows.length===1)return loadText(r.id,w)+' · '+s+' 组 × '+n+' 次';
+ const loads=r.rows.map(a=>a[0]),lo=Math.min(...loads),hi=Math.max(...loads);
+ return (lo===hi?loadText(r.id,lo):lo+'–'+hi+' kg')+' · '+sets(r)+' 组 · 共 '+reps(r)+' 次';
+}
+function item(r){
+ const saved=r.rows.length>0,last=saved?null:previous(r.id);
+ const caption=saved?brief(r):last?'上次 '+brief(last.entry):'';
+ return '<div class="swipe-row"><div class="swipe-action" aria-hidden="true">'+minus+'移除</div><button class="item" data-edit="'+r.id+'">'+person(r.id)+'<span class="description">'+names[r.id]+(caption?'<small>'+caption+'</small>':'')+'</span><span class="edit">'+(saved?'编辑':last?'沿用':'记录')+arrow(true)+'</span></button></div>';
+}
+function render(){
+ statusText();
+ const d=date(day),start=shift(day,-((d.getDay()+6)%7)),days=Array.from({length:7},(_,j)=>shift(start,j)),isToday=day===today();
+ el('week').innerHTML='<div class="month"><span>'+d.getFullYear()+'年'+(d.getMonth()+1)+'月</span><button aria-label="上一周" data-act="prev">'+arrow(false)+'</button><button aria-label="下一周" data-act="next">'+arrow(true)+'</button></div><div class="week">'+days.map((k,i)=>'<button class="date '+(k===today()?'current':'')+'" data-day="'+k+'" aria-label="'+fmt(k)+' 星期'+'一二三四五六日'[i]+'" aria-pressed="'+(k===day)+'">'+'一二三四五六日'[i]+'<b>'+date(k).getDate()+'</b><i class="'+(book[k]?.some(r=>r.rows.length)?'has':'')+'"></i></button>').join('')+'</div>';
+ const count=list().filter(r=>r.rows.length).length;
+ const progress=list().length?((editing===null?'右滑移除 · ':'')+'已记录 '+count+' / '+list().length+' 项'):'';
+ el('day').innerHTML='<div class="between"><h2>'+(isToday?'今日训练':fmt(day)+'训练')+'</h2><small>'+progress+'</small></div><div id="lift-target" class="'+(list().length?(editing===null?'box with-items':'box'):'empty')+'">'+(list().length?list().map(item).join(''):'暂无')+'</div>';
+ showUndo();
+ if(editing!==null)form();
+ el('bank').hidden=editing!==null;
+ el('bank').innerHTML='<div class="between"><h2>训练预设</h2><small>轻点也可添加</small></div><div class="choices">'+groups.map((g,i)=>{
+ const a=g.every(find),t='AB'[i];
+ return '<button data-module="p'+i+'" class="choice '+(a?'added':'')+'" aria-label="训练 '+t+' '+g.map(id=>names[id]).join('、')+(a?' 已加入':'')+'"><strong><span class="letter">'+t+'</span>训练日</strong>'+symbol(a,19)+'<small>'+g.map(id=>names[id]).join(' · ')+'</small></button>'
+ }).join('')+'</div><div class="between"><h2>单项动作</h2></div><div class="choices single">'+names.map((n,i)=>'<button class="choice '+(find(i)?'added':'')+'" data-module="'+i+'" aria-label="'+n+(find(i)?' 已加入，编辑':' 添加')+'">'+person(i)+n+symbol(find(i),16)+'</button>').join('')+'</div>';
+ const done=days.map(k=>(book[k]||[]).filter(r=>r.rows.length)).filter(a=>a.length),all=done.flat();
+ const stats=[[done.length,'训练天数'],[all.reduce((s,r)=>s+sets(r),0),'总组数'],[all.reduce((s,r)=>s+reps(r),0),'总次数']];
+ el('totals').innerHTML='<div class="between"><h2>'+(days.includes(today())?'本周汇总':'该周汇总')+'</h2><small>'+fmt(start)+' – '+fmt(days[6])+'</small></div><div class="box"><div class="summary">'+stats.map(([v,n])=>'<div><b>'+v+'</b><small>'+n+'</small></div>').join('')+'</div>'+names.map((n,i)=>{
+ const items=all.filter(r=>r.id===i);
+ return items.length?'<div class="record"><span>'+n+'</span><span>'+items.reduce((s,r)=>s+sets(r),0)+' 组 · '+items.reduce((s,r)=>s+reps(r),0)+' 次</span></div>':''
+ }).join('')+'</div>';
+}
+function add(code){
+ const preset=code[0]==='p',ids=preset?groups[Number(code[1])]:[Number(code)];
+ if(ids.every(find)){openEdit(ids.find(i=>!find(i).rows.length)??ids[0]);return}
+ book[day]??=[];
+ for(const id of ids)if(!find(id)){
+  const pending=removed.findIndex(a=>a.day===day&&a.entry.id===id);
+  if(pending>=0)putBack(pending);
+  else book[day].push({id,rows:[]});
+ }
+ render();persist();
+}
+function openEdit(id){
+ editing=id;
+ const current=find(id);
+ source=current.rows.length?null:previous(id);
+ const record=source?.entry||current;
+ exceptions=[];details=false;
+ if(!record.rows.length)draft=[id===1?0:'',1,''];
+ else{
+  const base=record.base||record.rows.reduce((a,b)=>a[1]>=b[1]?a:b);
+  draft=[base[0],sets(record),base[2]];
+  for(const [w,s,n] of record.rows){
+   for(let i=0;i<s;i++)exceptions.push({0:w===draft[0]?null:w,2:n===draft[2]?null:n});
+  }
+  details=record.rows.length>1;
+ }
+ render();
+}
+function individual(i,j){return exceptions[i]?.[j]??draft[j]}
+function modified(i){return individual(i,0)!==draft[0]||individual(i,2)!==draft[2]}
+function rows(){
+ const result=[];
+ for(let i=0;i<draft[1];i++){
+  const w=individual(i,0),n=individual(i,2),last=result[result.length-1];
+  if(last&&last[0]===w&&last[2]===n)last[1]++;
+  else result.push([w,1,n]);
+ }
+ return result;
+}
+function field(i,j,title){
+ const v=i<0?draft[j]:individual(i,j);
+ const values=j===0?Array.from({length:101},(_,k)=>k*5):Array.from({length:j===1?Math.max(50,draft[1]):200},(_,k)=>k+1);
+ const changed=i>=0&&v!==draft[j];
+ return '<select aria-label="'+title+'" class="'+(changed?'changed':'')+'" data-row="'+i+'" data-col="'+j+'"><option value="" disabled '+(v===''?'selected':'')+'>选择</option>'+values.map(n=>'<option value="'+n+'" '+(v===n?'selected':'')+'>'+(j===0?loadText(editing,n):n+(j===1?' 组':' 次'))+'</option>').join('')+'</select>';
+}
+function form(){
+ const [w,s,n]=draft;
+ const weight=editing===1?'额外负重':'重量';
+ const indices=Array.from({length:s},(_,i)=>i),changed=indices.filter(modified).length;
+ const info=source?'<div class="history">已带入 '+fmt(source.date)+' 的记录<br>'+brief(source.entry)+'</div>':'';
+ const lines=details?indices.map(i=>{
+ const title='第 '+(i+1)+' 组';
+ return '<div class="setrow"><span>'+title+'</span>'+field(i,0,title+weight)+field(i,2,title+'次数')+'<button type="button" class="reset" aria-label="'+title+'恢复默认" data-reset="'+i+'" '+(modified(i)?'':'disabled')+'>还原</button></div>'
+ }).join(''):'';
+ const data=rows(),valid=data.every(a=>a[0]!==''&&a[2]!=='');
+ const result=valid?'<div class="sumline">'+s+' 组 · 共 '+reps({rows:data})+' 次</div>':'';
+ const body='<div class="between"><h3>'+names[editing]+'</h3><button type="button" class="cancel" data-act="cancel">取消</button></div>'+info+
+ '<small>'+(changed?'默认':'固定')+weight+'</small><div class="weightline"><button type="button" data-delta="-5" aria-label="减少 5 公斤" '+(w===''||w===0?'disabled':'')+'>−5</button>'+field(-1,0,weight)+'<button type="button" data-delta="5" aria-label="增加 5 公斤" '+(w===500?'disabled':'')+'>+5</button></div>'+
+ '<div class="fields"><label>组数'+field(-1,1,'组数')+'</label><label>每组次数'+field(-1,2,'每组次数')+'</label></div>'+
+ '<div class="details"><div class="between"><button class="toggle" type="button" data-act="toggle" aria-expanded="'+details+'">'+(details?'收起逐组设置':'逐组修改')+svg(path(details?'M6 15 12 9 18 15':'M6 9 12 15 18 9'),16)+'</button>'+(changed?'<button type="button" data-act="uniform" class="reset">全部统一</button>':'<small>各组相同</small>')+'</div>'+
+ (changed?'<small class="hint">已单独修改 '+changed+' 组，蓝色数值不随默认值变化。</small>':'')+lines+'</div>'+result+
+ '<div id="lift-error" class="error" role="alert"></div><button type="submit" class="save">保存记录</button><button type="button" class="remove" data-act="remove">移除动作</button>';
+ el('target').innerHTML='<form class="form">'+body+'</form>';
+}
+function update(i,j,value){
+ if(i<0){
+  draft[j]=value;
+  if(j!==1)for(const a of exceptions)if(a&&a[j]===value)a[j]=null;
+ }else{
+  exceptions[i]??={};
+  exceptions[i][j]=value===draft[j]?null:value;
+ }
+ form();
+}
+app.addEventListener('change',e=>{
+ const t=e.target;if(t.tagName==='SELECT')update(+t.dataset.row,+t.dataset.col,Number(t.value));
+});
+app.addEventListener('submit',e=>{
+ e.preventDefault();
+ const data=rows();
+ if(data.some(a=>a[0]===''||a[2]==='')){el('error').textContent='请补全重量和次数，再保存记录。';return}
+ const target=find(editing);
+ target.rows=data;
+ target.base=data.length>1&&!draft.includes('')&&data.some(a=>a[0]===draft[0]&&a[2]===draft[2])?draft.slice():undefined;
+ editing=null;render();persist();
+ if(el('auto').checked&&list().every(r=>r.rows.length))download();
+});
+let gesture=null,skipUntil=0,swipe=null,removed=[],undoTimer=null;
+function showUndo(){
+ const bar=el('undo');
+ clearTimeout(undoTimer);
+ removed=removed.filter(a=>a.until>Date.now());
+ const active=removed.filter(a=>a.day===day);
+ bar.hidden=!active.length||editing!==null;
+ if(!bar.hidden)bar.innerHTML='<span>已移除'+(active.length===1?'「'+names[active[0].entry.id]+'」':' '+active.length+' 个动作')+'</span><button type="button" data-act="undo">撤销</button>';
+ else bar.innerHTML='';
+ if(removed.length)undoTimer=setTimeout(showUndo,Math.max(10,removed[0].until-Date.now()+1));
+}
+function removeItem(id){
+ const index=list().findIndex(a=>a.id===id);
+ if(index<0)return;
+ const [entry]=book[day].splice(index,1);
+ removed.push({day,index,entry,until:Date.now()+6000});
+ editing=null;render();persist();
+}
+function putBack(i){
+ const [a]=removed.splice(i,1);
+ if(!find(a.entry.id))book[day].splice(a.index,0,a.entry);
+}
+app.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const t=b.dataset;
+ if(t.act==='data'||t.act==='close'){el('data').hidden=!el('data').hidden;statusText();return}
+ if(t.act==='export'){download();return}
+ if(t.act==='import'){el('file').click();return}
+ if(t.act==='undo'){
+  for(let i=removed.length-1;i>=0;i--)if(removed[i].day===day)putBack(i);
+  render();persist();return;
+ }
+ if(t.module!==undefined){if(!e.detail||performance.now()>skipUntil)add(t.module);return}
+ if(t.edit!==undefined){if((!e.detail||performance.now()>skipUntil)&&find(+t.edit))openEdit(+t.edit);return}
+ if(t.delta!==undefined){update(-1,0,Math.min(500,Math.max(0,Number(draft[0])+Number(t.delta))));return}
+ if(t.reset!==undefined){exceptions[+t.reset]={};form();return}
+ if(t.act==='toggle'){details=!details;form();return}
+ if(t.act==='uniform'){exceptions=[];details=false;form();return}
+ if(!t.act&&!t.day)return;
+ if(t.act==='remove'){
+ if(find(editing).rows.length&&b.textContent!=='确认移除'){b.textContent='确认移除';return}
+ removeItem(editing);return;
+ }
+ if(t.day)day=t.day;
+ if(t.act==='today')day=today();
+ if(t.act==='prev'||t.act==='next')day=shift(day,t.act==='prev'?-7:7);
+ editing=null;render();
+});
+const inside=e=>{const r=el('target').getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom};
+app.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0||swipe||gesture)return;
+ const row=e.target.closest('[data-edit]');
+ if(row&&row.dataset.edit!==undefined){
+  skipUntil=0;
+  swipe={row,day,id:e.pointerId,x:e.clientX,y:e.clientY,axis:null,distance:0};
+  row.setPointerCapture(e.pointerId);return;
+ }
+ const b=e.target.closest('[data-module]');if(!b||!e.isPrimary||e.button!==0)return;
+ skipUntil=0;gesture={b,x:e.clientX,y:e.clientY,id:e.pointerId,code:b.dataset.module,drag:false};
+ b.setPointerCapture(e.pointerId);
+});
+app.addEventListener('pointermove',e=>{
+ if(swipe&&swipe.id===e.pointerId){
+  const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;
+  if(!swipe.axis){
+   if(Math.hypot(dx,dy)<8)return;
+   swipe.axis=dx>Math.abs(dy)*1.35?'right':'ignore';
+  }
+  if(swipe.axis!=='right')return;
+  const distance=Math.max(0,dx),wrap=swipe.row.parentElement;
+  swipe.distance=distance;
+  wrap.classList.add('moving');
+  wrap.classList.toggle('ready',distance>=80);
+  const offset=distance<80?distance:80+Math.min(46,(distance-80)*.26);
+  swipe.row.style.transform='translateX('+offset+'px)';
+  return;
+ }
+ if(!gesture||gesture.id!==e.pointerId)return;
+ const {x,y,code}=gesture;
+ if(!gesture.drag&&Math.hypot(e.clientX-x,e.clientY-y)<7)return;
+ gesture.drag=true;
+ const r=app.getBoundingClientRect(),g=el('ghost');
+ g.hidden=false;g.textContent=code[0]==='p'?'训练 '+('AB'[+code[1]]):names[+code];
+ g.style.left=Math.max(60,Math.min(r.width-60,e.clientX-r.left))+'px';
+ g.style.top=Math.max(55,e.clientY-r.top)+'px';
+ el('target').classList.toggle('over',inside(e));
+});
+function end(e){
+ if(swipe&&swipe.id===e.pointerId){
+  const old=swipe;swipe=null;
+  if(old.axis)skipUntil=performance.now()+400;
+  old.row.parentElement?.classList.remove('moving','ready');
+  old.row.style.transform='';
+  if(e.type==='pointerup'&&old.axis==='right'&&old.distance>=80&&e.clientX-old.x>=80&&old.day===day&&editing===null)removeItem(+old.row.dataset.edit);
+  return;
+ }
+ if(!gesture||gesture.id!==e.pointerId)return;
+ const old=gesture;gesture=null;el('ghost').hidden=true;el('target').classList.remove('over');
+ if(old.drag){skipUntil=performance.now()+480;if(e.type==='pointerup'&&inside(e))add(old.code)}
+}
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])app.addEventListener(ev,end);
+window.addEventListener('storage',e=>{
+ if(e.key===storageKey&&e.newValue){
+  if(editing!==null){warn('其他页面已修改记录，请先导出当前备份并刷新。');return}
+  try{book=decode(e.newValue);lastSaved=e.newValue;removed=[];render();statusText()}catch{}
+ }
+});
+render();
+})();
+</script>
+</body>
+</html>
